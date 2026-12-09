@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Deep Sea Environment — Three.js</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020b18;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #cfe9ff;
+      user-select: none;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      width: 310px;
+      padding: 12px 14px;
+      background: rgba(2, 12, 26, 0.72);
+      border: 1px solid rgba(0, 240, 255, 0.28);
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+      font-size: 12.5px;
+      line-height: 1.5;
+      pointer-events: auto;
+    }
+    #hud h1 { font-size: 14px; color: #5cecff; margin-bottom: 4px; }
+    .btn-row {
+      margin-top: 8px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    #hud button {
+      padding: 5px 9px;
+      background: rgba(0, 240, 255, 0.14);
+      color: #bdf7ff;
+      border: 1px solid rgba(0, 240, 255, 0.45);
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 11.5px;
+    }
+    #hud button:hover { background: rgba(0, 240, 255, 0.28); }
+    .controls {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(0, 240, 255, 0.18);
+      display: grid;
+      gap: 5px;
+    }
+    .controls label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .controls input[type="range"] {
+      width: 130px;
+      accent-color: #22d3ee;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <h1>Deep Sea 360° — Three.js Pipeline</h1>
+    <div id="camHint">Camera cố định: Kéo chuột để xoay 360° (hoặc dùng phím mũi tên)</div>
+    <div id="stats">FPS: -- | Yaw: 0° | Pitch: 0°</div>
+
+    <div class="btn-row">
+      <button id="toggleCamBtn">Chế độ: Camera Cố Định (Phím C)</button>
+      <button id="overviewBtn">Về góc bao quát</button>
+      <button id="lockBtn">Khóa chuột FPS</button>
+    </div>
+
+    <div class="controls">
+      <label><span>Cá thường (<b id="fishVal">45</b>)</span><input id="fishRange" type="range" min="0" max="120" value="45"></label>
+      <label><span>Cá mập (<b id="sharkVal">5</b>)</span><input id="sharkRange" type="range" min="0" max="15" value="5"></label>
+      <label><span>Cá voi (<b id="whaleVal">2</b>)</span><input id="whaleRange" type="range" min="0" max="6" value="2"></label>
+      <label><span>Hướng bơi (<b id="dirVal">0°</b>)</span><input id="dirRange" type="range" min="0" max="360" value="0"></label>
+      <label><span>Độ ép hướng (<b id="biasVal">0.0</b>)</span><input id="biasRange" type="range" min="0" max="2" step="0.1" value="0"></label>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
