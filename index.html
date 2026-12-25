@@ -1,9 +1,17 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D Deep Sea Environment — Three.js</title>
+  <title>3D Deep Sea Fish Shooter — Three.js</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -11,81 +19,289 @@
       height: 100%;
       overflow: hidden;
       background: #020b18;
-      font-family: system-ui, -apple-system, sans-serif;
-      color: #cfe9ff;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #d9f3ff;
       user-select: none;
     }
-    canvas { display: block; width: 100%; height: 100%; }
+    canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+    /* Top-left info & controls panel */
     #hud {
       position: fixed;
       top: 14px;
       left: 14px;
-      width: 310px;
-      padding: 12px 14px;
-      background: rgba(2, 12, 26, 0.72);
+      padding: 12px 15px;
+      background: rgba(2, 13, 28, 0.72);
       border: 1px solid rgba(0, 240, 255, 0.28);
       border-radius: 10px;
-      backdrop-filter: blur(6px);
+      backdrop-filter: blur(8px);
       font-size: 12.5px;
-      line-height: 1.5;
-      pointer-events: auto;
+      line-height: 1.55;
+      max-width: 310px;
+      z-index: 10;
     }
-    #hud h1 { font-size: 14px; color: #5cecff; margin-bottom: 4px; }
+    #hud h1 {
+      font-size: 14.5px;
+      color: #5cecff;
+      margin-bottom: 4px;
+      letter-spacing: 0.3px;
+    }
     .btn-row {
-      margin-top: 8px;
       display: flex;
-      gap: 6px;
       flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
     }
     #hud button {
       padding: 5px 9px;
       background: rgba(0, 240, 255, 0.14);
-      color: #bdf7ff;
+      color: #c8f9ff;
       border: 1px solid rgba(0, 240, 255, 0.45);
-      border-radius: 5px;
+      border-radius: 6px;
       cursor: pointer;
       font-size: 11.5px;
+      transition: background 0.15s, transform 0.1s;
     }
-    #hud button:hover { background: rgba(0, 240, 255, 0.28); }
-    .controls {
-      margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid rgba(0, 240, 255, 0.18);
-      display: grid;
-      gap: 5px;
+    #hud button:hover { background: rgba(0, 240, 255, 0.3); }
+    #hud button:active { transform: scale(0.96); }
+    #hud button.active {
+      background: rgba(16, 245, 204, 0.28);
+      border-color: #10f5cc;
+      color: #ffffff;
     }
-    .controls label {
+
+    /* Top-right Scoreboard */
+    #scoreboard {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      padding: 12px 18px;
+      background: rgba(2, 13, 28, 0.75);
+      border: 1px solid rgba(0, 240, 255, 0.32);
+      border-radius: 10px;
+      backdrop-filter: blur(8px);
+      text-align: right;
+      min-width: 215px;
+      z-index: 10;
+    }
+    .score-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: #7dd3fc;
+    }
+    #scoreValue {
+      font-size: 30px;
+      font-weight: 800;
+      color: #38f9ff;
+      text-shadow: 0 0 14px rgba(0, 240, 255, 0.55);
+      line-height: 1.15;
+    }
+    .sub-stats {
+      margin-top: 4px;
+      font-size: 12px;
+      color: #bae6fd;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
+      justify-content: flex-end;
+      gap: 12px;
     }
-    .controls input[type="range"] {
-      width: 130px;
-      accent-color: #22d3ee;
+    #comboBadge {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: linear-gradient(90deg, #f59e0b, #fb7185);
+      color: #fff;
+      opacity: 0;
+      transform: scale(0.85);
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    #comboBadge.visible { opacity: 1; transform: scale(1); }
+
+    /* Bottom-left Species Legend */
+    #legend {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      padding: 9px 13px;
+      background: rgba(2, 13, 28, 0.65);
+      border: 1px solid rgba(0, 240, 255, 0.2);
+      border-radius: 8px;
+      backdrop-filter: blur(6px);
+      font-size: 11.5px;
+      line-height: 1.65;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .legend-title {
+      font-weight: 700;
+      color: #5cecff;
+      margin-bottom: 2px;
+    }
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    /* Center Crosshair */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 34px;
+      height: 34px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 9;
+      transition: transform 0.08s ease-out;
+    }
+    #crosshair.recoil { transform: translate(-50%, -50%) scale(1.32); }
+    #crosshair .ring {
+      position: absolute;
+      inset: 5px;
+      border: 1.5px solid rgba(92, 236, 255, 0.85);
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(0, 240, 255, 0.45);
+    }
+    #crosshair .dot-center {
+      position: absolute;
+      top: 50%; left: 50%;
+      width: 4px; height: 4px;
+      margin: -2px 0 0 -2px;
+      background: #ffffff;
+      border-radius: 50%;
+    }
+    #crosshair .tick {
+      position: absolute;
+      background: rgba(92, 236, 255, 0.9);
+    }
+    #crosshair .t-top    { width: 2px; height: 6px; top: 0; left: 50%; margin-left: -1px; }
+    #crosshair .t-bottom { width: 2px; height: 6px; bottom: 0; left: 50%; margin-left: -1px; }
+    #crosshair .t-left   { width: 6px; height: 2px; left: 0; top: 50%; margin-top: -1px; }
+    #crosshair .t-right  { width: 6px; height: 2px; right: 0; top: 50%; margin-top: -1px; }
+    #crosshair.hit .ring, #crosshair.hit .tick {
+      border-color: #fbbf24;
+      background: #fbbf24;
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.95);
+    }
+
+    /* Target HP Bar toast (when hitting multi-HP targets like Boss Mermaid / Shark) */
+    #targetBar {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 14px;
+      background: rgba(3, 18, 36, 0.82);
+      border: 1px solid rgba(56, 249, 255, 0.45);
+      border-radius: 8px;
+      min-width: 220px;
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s;
+      z-index: 11;
+    }
+    #targetBar.visible { opacity: 1; }
+    #targetName { font-size: 12px; font-weight: 700; color: #f8fafc; margin-bottom: 4px; }
+    .hp-track {
+      width: 100%;
+      height: 7px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    #hpFill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #06b6d4, #34d399);
+      transition: width 0.12s;
+    }
+
+    /* Floating score popups projected from 3D world */
+    #popups {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 12;
+    }
+    .score-popup {
+      position: absolute;
+      font-weight: 800;
+      font-size: 17px;
+      color: #fde047;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85), 0 0 10px rgba(253, 224, 71, 0.65);
+      transform: translate(-50%, -50%);
+      animation: floatUp 0.95s ease-out forwards;
+      white-space: nowrap;
+    }
+    .score-popup.boss {
+      font-size: 24px;
+      color: #5eead4;
+      text-shadow: 0 0 18px rgba(45, 212, 191, 0.95), 0 2px 8px #000;
+    }
+    @keyframes floatUp {
+      0%   { opacity: 1; transform: translate(-50%, -50%) scale(0.8); }
+      20%  { opacity: 1; transform: translate(-50%, -70%) scale(1.12); }
+      100% { opacity: 0; transform: translate(-50%, -155%) scale(0.95); }
     }
   </style>
 </head>
 <body>
   <div id="hud">
-    <h1>Deep Sea 360° — Three.js Pipeline</h1>
-    <div id="camHint">Camera cố định: Kéo chuột để xoay 360° (hoặc dùng phím mũi tên)</div>
+    <h1>Deep Sea 360° — Fish Shooter</h1>
+    <div>Drag / WASD to look 360° • Click / Space to shoot</div>
     <div id="stats">FPS: -- | Yaw: 0° | Pitch: 0°</div>
-
     <div class="btn-row">
-      <button id="toggleCamBtn">Chế độ: Camera Cố Định (Phím C)</button>
-      <button id="overviewBtn">Về góc bao quát</button>
-      <button id="lockBtn">Khóa chuột FPS</button>
-    </div>
-
-    <div class="controls">
-      <label><span>Cá thường (<b id="fishVal">45</b>)</span><input id="fishRange" type="range" min="0" max="120" value="45"></label>
-      <label><span>Cá mập (<b id="sharkVal">5</b>)</span><input id="sharkRange" type="range" min="0" max="15" value="5"></label>
-      <label><span>Cá voi (<b id="whaleVal">2</b>)</span><input id="whaleRange" type="range" min="0" max="6" value="2"></label>
-      <label><span>Hướng bơi (<b id="dirVal">0°</b>)</span><input id="dirRange" type="range" min="0" max="360" value="0"></label>
-      <label><span>Độ ép hướng (<b id="biasVal">0.0</b>)</span><input id="biasRange" type="range" min="0" max="2" step="0.1" value="0"></label>
+      <button id="lockBtn">FPS Aim (ESC to exit)</button>
+      <button id="lanesBtn">6 Swim Lanes (L)</button>
+      <button id="soundBtn" class="active">Sound: On</button>
+      <button id="resetBtn">Reset Score</button>
     </div>
   </div>
-  <script type="module" src="/src/main.js"></script>
+
+  <div id="scoreboard">
+    <div class="score-label">Score</div>
+    <div id="scoreValue">0</div>
+    <div class="sub-stats">
+      <span id="killsValue">Kills: 0</span>
+      <span id="accValue">Accuracy: 0%</span>
+    </div>
+    <div id="comboBadge">COMBO x1</div>
+  </div>
+
+  <div id="targetBar">
+    <div id="targetName">Mermaid (BOSS)</div>
+    <div class="hp-track"><div id="hpFill"></div></div>
+  </div>
+
+  <div id="legend">
+    <div class="legend-title">Marine Life (6 Lanes Around Vision Circle)</div>
+    <div><span class="dot" style="background:#00f0ff; box-shadow:0 0 6px #00f0ff;"></span>Glowing Fish (Bioluminescent): <b>+15 pts</b> • 1 HP</div>
+    <div><span class="dot" style="background:#c084fc; box-shadow:0 0 6px #c084fc;"></span>Glowing Jellyfish (Bioluminescent): <b>+30 pts</b> • 1 HP</div>
+    <div><span class="dot" style="background:#3b82f6;"></span>Manta Ray: <b>+60 pts</b> • 2 HP</div>
+    <div><span class="dot" style="background:#64748b;"></span>Deep-Sea Shark: <b>+100 pts</b> • 3 HP</div>
+    <div><span class="dot" style="background:#2dd4bf;"></span>Mermaid (Boss): <b>+300 pts</b> • 5 HP</div>
+  </div>
+
+  <div id="crosshair">
+    <div class="ring"></div>
+    <div class="dot-center"></div>
+    <div class="tick t-top"></div>
+    <div class="tick t-bottom"></div>
+    <div class="tick t-left"></div>
+    <div class="tick t-right"></div>
+  </div>
+
+  <div id="popups"></div>
+
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
