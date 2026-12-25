@@ -3,85 +3,145 @@ import { SkyDome } from './world/SkyDome.js';
 import { Seabed } from './world/Seabed.js';
 import { ReefBuilder } from './world/ReefBuilder.js';
 import { SeaweedField } from './world/SeaweedField.js';
-import { SunkenCastle } from './world/SunkenCastle.js';
 import { MarineSnow } from './effects/MarineSnow.js';
 import { LightRays } from './effects/LightRays.js';
+import { HitEffects } from './effects/HitEffects.js';
+import { SoundFX } from './effects/SoundFX.js';
 import { MarineLife } from './entities/MarineLife.js';
+import { HarpoonGun } from './gameplay/HarpoonGun.js';
+import { WeaponSystem } from './gameplay/WeaponSystem.js';
 
 const engine = new Engine();
-const castle = new SunkenCastle();
-const marineLife = new MarineLife([castle.obstacle]);
 
-// Lắp ráp các module môi trường, kiến trúc và sinh vật
-engine.addModule(new SkyDome());
-engine.addModule(new Seabed());
-engine.addModule(new ReefBuilder());
-engine.addModule(new SeaweedField());
-engine.addModule(castle);
-engine.addModule(new MarineSnow());
-engine.addModule(new LightRays());
+// 1. Môi trường biển sâu 360°
+const skyDome = new SkyDome();
+const seabed = new Seabed();
+const reefBuilder = new ReefBuilder();
+const seaweedField = new SeaweedField();
+const marineSnow = new MarineSnow();
+const lightRays = new LightRays();
+const hitEffects = new HitEffects();
+const marineLife = new MarineLife();
+const soundFX = new SoundFX();
+
+engine.addModule(skyDome);
+engine.addModule(seabed);
+engine.addModule(reefBuilder);
+engine.addModule(seaweedField);
+engine.addModule(marineSnow);
+engine.addModule(lightRays);
+engine.addModule(hitEffects);
 engine.addModule(marineLife);
 
-// Hỗ trợ mở thẳng góc nhìn bao quát qua URL: http://localhost:5173/?mode=free
-const urlMode = new URLSearchParams(window.location.search).get('mode');
-const toggleCamBtn = document.getElementById('toggleCamBtn');
-const hintEl = document.getElementById('camHint');
+// 2. Súng 3D gắn trực tiếp trên Camera + Hệ thống đạn bay vật lý
+const gun = new HarpoonGun();
+engine.camera.add(gun.group);
+engine.updatables.push(gun);
 
-function syncCamMode(mode) {
-  engine.setCameraMode(mode);
-  const isFree = mode === 'free';
-  marineLife.avoidCamera = !isFree;
-  toggleCamBtn.textContent = isFree
-    ? 'Chế độ: Camera Bay Tự Do (Phím C)'
-    : 'Chế độ: Camera Cố Định (Phím C)';
-  hintEl.textContent = isFree
-    ? 'Bay tự do: WASD di chuyển | E/Q lên xuống | Shift tăng tốc | Kéo chuột xoay'
-    : 'Camera cố định: Kéo chuột để xoay 360° (hoặc dùng phím mũi tên)';
+// Tham chiếu DOM HUD
+const statsEl      = document.getElementById('stats');
+const lockBtn      = document.getElementById('lockBtn');
+const lanesBtn     = document.getElementById('lanesBtn');
+const soundBtn     = document.getElementById('soundBtn');
+const resetBtn     = document.getElementById('resetBtn');
+const scoreEl      = document.getElementById('scoreValue');
+const killsEl      = document.getElementById('killsValue');
+const accEl        = document.getElementById('accValue');
+const comboEl      = document.getElementById('comboBadge');
+const crosshairEl  = document.getElementById('crosshair');
+const targetBarEl  = document.getElementById('targetBar');
+const targetNameEl = document.getElementById('targetName');
+const hpFillEl     = document.getElementById('hpFill');
+const popupsEl     = document.getElementById('popups');
+
+let targetBarTimer = null;
+let hitMarkerTimer = null;
+
+function spawnScorePopup(x, y, text, isBoss) {
+  const div = document.createElement('div');
+  div.className = isBoss ? 'score-popup boss' : 'score-popup';
+  div.textContent = text;
+  div.style.left = `${x}px`;
+  div.style.top = `${y}px`;
+  popupsEl.appendChild(div);
+  setTimeout(() => div.remove(), 980);
 }
-syncCamMode(urlMode === 'free' ? 'free' : 'fixed');
 
-toggleCamBtn.addEventListener('click', () => {
-  syncCamMode(engine.cameraMode === 'fixed' ? 'free' : 'fixed');
+const weaponSystem = new WeaponSystem({
+  fixedCamera: engine.fixedCamera,
+  gun,
+  marineLife,
+  hitEffects,
+  soundFX,
+  onPopup: spawnScorePopup,
+  onHudUpdate: ({ score, kills, accuracy, combo, hitInfo }) => {
+    scoreEl.textContent = score.toLocaleString('en-US');
+    killsEl.textContent = `Kills: ${kills}`;
+    accEl.textContent = `Accuracy: ${accuracy}%`;
+
+    if (combo > 1) {
+      comboEl.textContent = `COMBO x${combo}`;
+      comboEl.classList.add('visible');
+    } else {
+      comboEl.classList.remove('visible');
+    }
+
+    if (hitInfo && hitInfo.target) {
+      // Nháy tâm ngắm vàng khi viên đạn chạm trúng cá
+      crosshairEl.classList.add('hit');
+      clearTimeout(hitMarkerTimer);
+      hitMarkerTimer = setTimeout(() => crosshairEl.classList.remove('hit'), 160);
+
+      // Hiện thanh máu cho mục tiêu nhiều máu (Manta Ray / Shark / Mermaid Boss)
+      if (hitInfo.target.maxHp > 1) {
+        const pct = Math.max(0, (hitInfo.target.hp / hitInfo.target.maxHp) * 100);
+        targetNameEl.textContent = hitInfo.killed
+          ? `DEFEATED: ${hitInfo.target.name}!`
+          : `${hitInfo.target.name} (${hitInfo.target.hp}/${hitInfo.target.maxHp} HP)`;
+        hpFillEl.style.width = `${pct}%`;
+        hpFillEl.style.background = hitInfo.target.isBoss
+          ? 'linear-gradient(90deg, #14b8a6, #facc15)'
+          : 'linear-gradient(90deg, #06b6d4, #38bdf8)';
+        targetBarEl.classList.add('visible');
+        clearTimeout(targetBarTimer);
+        targetBarTimer = setTimeout(() => targetBarEl.classList.remove('visible'), 1600);
+      }
+    }
+  },
 });
+
+engine.addModule(weaponSystem);
+
+// Nối sự kiện bắn (click chuột hoặc phím Space)
+engine.fixedCamera.setFireHandler((ndcX, ndcY) => {
+  const fired = weaponSystem.fire(ndcX, ndcY);
+  if (fired) {
+    crosshairEl.classList.add('recoil');
+    setTimeout(() => crosshairEl.classList.remove('recoil'), 90);
+  }
+});
+
+// Nút HUD & phím tắt
+lockBtn.addEventListener('click', () => engine.fixedCamera.requestPointerLock());
+
+function toggleLanes() {
+  const on = marineLife.toggleLanesDebug();
+  lanesBtn.classList.toggle('active', on);
+}
+lanesBtn.addEventListener('click', toggleLanes);
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyC') syncCamMode(engine.cameraMode === 'fixed' ? 'free' : 'fixed');
-});
-document.getElementById('overviewBtn').addEventListener('click', () => {
-  syncCamMode('free');
-  engine.freeCamera.resetOverview();
+  if (e.code === 'KeyL') toggleLanes();
 });
 
-// Điều chỉnh mật độ và hướng bơi theo thời gian thực
-const fishRange = document.getElementById('fishRange');
-const sharkRange = document.getElementById('sharkRange');
-const whaleRange = document.getElementById('whaleRange');
-const dirRange = document.getElementById('dirRange');
-const biasRange = document.getElementById('biasRange');
-
-const updateWildlifeControls = () => {
-  document.getElementById('fishVal').textContent = fishRange.value;
-  document.getElementById('sharkVal').textContent = sharkRange.value;
-  document.getElementById('whaleVal').textContent = whaleRange.value;
-  document.getElementById('dirVal').textContent = `${dirRange.value}°`;
-  document.getElementById('biasVal').textContent = biasRange.value;
-
-  marineLife.setDensity({
-    fish: Number(fishRange.value),
-    sharks: Number(sharkRange.value),
-    whales: Number(whaleRange.value),
-  });
-  marineLife.setFlowDirection(Number(dirRange.value), Number(biasRange.value));
-};
-
-[fishRange, sharkRange, whaleRange, dirRange, biasRange].forEach((el) =>
-  el.addEventListener('input', updateWildlifeControls)
-);
-
-const statsEl = document.getElementById('stats');
-document.getElementById('lockBtn').addEventListener('click', () => {
-  engine.renderer.domElement.requestPointerLock?.();
+soundBtn.addEventListener('click', () => {
+  const on = soundFX.toggle();
+  soundBtn.textContent = on ? 'Sound: On' : 'Sound: Off';
+  soundBtn.classList.toggle('active', on);
 });
 
+resetBtn.addEventListener('click', () => weaponSystem.resetScore());
+
+// Khởi chạy vòng lặp đồ họa
 engine.start((fps, { yawDeg, pitchDeg }) => {
   statsEl.textContent = `FPS: ${fps} | Yaw: ${yawDeg}° | Pitch: ${pitchDeg}°`;
 });
