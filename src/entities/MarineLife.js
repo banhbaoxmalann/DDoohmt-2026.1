@@ -1,54 +1,54 @@
 import * as THREE from 'three';
-import { SwimLanes } from './SwimLanes.js';
+import { CONFIG } from '../config.js';
 import { JellyfishGroup } from './Jellyfish.js';
 import { FishFlock } from './FishFlock.js';
-import { MermaidBoss } from './Mermaid.js';
-import { SharkGroup } from './Shark.js';
-import { MantaRayGroup } from './MantaRay.js';
+import { MegaFauna } from './MegaFauna.js';
 
 export class MarineLife {
-  constructor() {
+  constructor(obstacles = []) {
     this.group = new THREE.Group();
-    this.swimLanes = new SwimLanes();
+    this.obstacles = obstacles;
 
-    // 2 loài phát quang nổi bật
-    this.jellyfish = new JellyfishGroup(this.swimLanes, 9);
-    this.fishFlock = new FishFlock(this.swimLanes, 24);
+    const w = CONFIG.wildlife;
+    this.directionBias = new THREE.Vector3(...w.directionBias);
+    this.biasStrength = w.biasStrength;
+    this.avoidCamera = true;
 
-    // 3 loài sinh vật bổ sung (Nàng tiên cá Boss + Cá mập + Cá đuối Manta)
-    this.mermaids = new MermaidBoss(this.swimLanes, 2);
-    this.sharks   = new SharkGroup(this.swimLanes, 3);
-    this.mantas   = new MantaRayGroup(this.swimLanes, 4);
+    this.jellyfish = new JellyfishGroup(w.jellyfishCount);
+    this.fishFlock = new FishFlock(w.fishCount);
+    this.megaFauna = new MegaFauna(w);
 
-    this.group.add(this.swimLanes.debugGroup);
     this.group.add(this.jellyfish.group);
     this.group.add(this.fishFlock.group);
-    this.group.add(this.mermaids.group);
-    this.group.add(this.sharks.group);
-    this.group.add(this.mantas.group);
-
-    this.allTargets = [
-      ...this.fishFlock.getTargets(),
-      ...this.jellyfish.getTargets(),
-      ...this.mantas.getTargets(),
-      ...this.sharks.getTargets(),
-      ...this.mermaids.getTargets(),
-    ];
+    this.group.add(this.megaFauna.group);
   }
 
-  getTargets() {
-    return this.allTargets;
+  setDensity({ fish, sharks, whales }) {
+    if (fish !== undefined) this.fishFlock.setCount(fish);
+    if (sharks !== undefined || whales !== undefined) {
+      this.megaFauna.setCounts(
+        sharks ?? this.megaFauna.sharks.length,
+        whales ?? this.megaFauna.whales.length
+      );
+    }
   }
 
-  toggleLanesDebug() {
-    return this.swimLanes.toggleDebug();
+  // Đặt hướng bơi ưu tiên theo góc phương vị (độ) và độ mạnh (0 = bơi hoàn toàn tự do mọi hướng)
+  setFlowDirection(headingDeg, strength, verticalTilt = 0) {
+    const rad = THREE.MathUtils.degToRad(headingDeg);
+    this.directionBias.set(Math.sin(rad), verticalTilt, Math.cos(rad));
+    this.biasStrength = strength;
   }
 
   update(elapsedTime, deltaTime) {
+    const steerCtx = {
+      directionBias: this.directionBias,
+      biasStrength: this.biasStrength,
+      obstacles: this.obstacles,
+      avoidCamera: this.avoidCamera,
+    };
     this.jellyfish.update(elapsedTime, deltaTime);
-    this.fishFlock.update(elapsedTime, deltaTime);
-    this.mermaids.update(elapsedTime, deltaTime);
-    this.sharks.update(elapsedTime, deltaTime);
-    this.mantas.update(elapsedTime, deltaTime);
+    this.fishFlock.update(elapsedTime, deltaTime, steerCtx);
+    this.megaFauna.update(elapsedTime, deltaTime, steerCtx);
   }
 }
