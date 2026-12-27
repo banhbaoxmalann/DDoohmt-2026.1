@@ -1,225 +1,128 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CONFIG } from '../config.js';
-import { getTerrainHeight, createPRNG } from './terrainMath.js';
 
 /**
- * Biến dạng hình cầu đa diện bằng khoảng cách tới các điểm tâm Voronoi trên mặt cầu.
+ * Tạo texture 2D trên Canvas cho tuyết biển (chấm mềm) hoặc bong bóng (viền sáng rỗng tâm).
  */
-function createVoronoiRockGeometry(radius, detail, seedOffset) {
-  const rand = createPRNG(1000 + seedOffset);
-  const sites = [];
-  for (let i = 0; i < 14; i++) {
-    const theta = rand() * Math.PI * 2;
-    const phi = Math.acos(2 * rand() - 1);
-    sites.push(new THREE.Vector3(
-      Math.sin(phi) * Math.cos(theta),
-      Math.cos(phi),
-      Math.sin(phi) * Math.sin(theta)
-    ));
+function createParticleTexture(isBubble) {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  if (isBubble) {
+    grad.addColorStop(0.0, 'rgba(191, 245, 255, 0.0)');
+    grad.addColorStop(0.45, 'rgba(191, 245, 255, 0.18)');
+    grad.addColorStop(0.76, 'rgba(191, 245, 255, 0.85)');
+    grad.addColorStop(1.0, 'rgba(191, 245, 255, 0.0)');
+  } else {
+    grad.addColorStop(0.0, 'rgba(115, 217, 255, 0.9)');
+    grad.addColorStop(0.5, 'rgba(115, 217, 255, 0.35)');
+    grad.addColorStop(1.0, 'rgba(115, 217, 255, 0.0)');
   }
 
-  const geo = new THREE.IcosahedronGeometry(radius, detail);
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
-
-  for (let i = 0; i < pos.count; i++) {
-    v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
-    let minDist = Infinity;
-    for (let s = 0; s < sites.length; s++) {
-      const d = v.distanceTo(sites[s]);
-      if (d < minDist) minDist = d;
-    }
-    const scale = 0.85 + minDist * 0.42;
-    pos.setXYZ(i, pos.getX(i) * scale, pos.getY(i) * scale * 0.78, pos.getZ(i) * scale);
-  }
-  geo.computeVertexNormals();
-  return geo;
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
 }
 
 /**
- * Đường cong Bezier bậc 3: B(t) = (1-t)^3 P0 + 3(1-t)^2 t P1 + 3(1-t) t^2 P2 + t^3 P3
+ * Nội suy đường cong Bezier bậc 3 trên CPU cho từng tọa độ (x, y, z).
  */
-class CubicBezierCurve3 extends THREE.Curve {
-  constructor(p0, p1, p2, p3) {
-    super();
-    this.p0 = p0;
-    this.p1 = p1;
-    this.p2 = p2;
-    this.p3 = p3;
-  }
-
-  getPoint(t, optionalTarget = new THREE.Vector3()) {
-    const u = 1 - t;
-    const b0 = u * u * u;
-    const b1 = 3 * u * u * t;
-    const b2 = 3 * u * t * t;
-    const b3 = t * t * t;
-
-    return optionalTarget.set(
-      b0 * this.p0.x + b1 * this.p1.x + b2 * this.p2.x + b3 * this.p3.x,
-      b0 * this.p0.y + b1 * this.p1.y + b2 * this.p2.y + b3 * this.p3.y,
-      b0 * this.p0.z + b1 * this.p1.z + b2 * this.p2.z + b3 * this.p3.z
-    );
-  }
+function evalCubicBezier(p0, p1, p2, p3, t) {
+  const u = 1 - t;
+  const b0 = u * u * u;
+  const b1 = 3 * u * u * t;
+  const b2 = 3 * u * t * t;
+  const b3 = t * t * t;
+  return b0 * p0 + b1 * p1 + b2 * p2 + b3 * p3;
 }
 
-export class ReefBuilder {
-  constructor() {
+function createParticleGroup(count, isBubble, size, opacity) {
+  const positions = new Float32Array(count * 3);
+  const particles = [];
+
+  for (let i = 0; i < count; i++) {
+    const x0 = (Math.random() - 0.5) * 56.0;
+    const z0 = (Math.random() - 0.5) * 56.0;
+    const yStart = isBubble ? -2.0 : 24.0;
+    const yEnd = isBubble ? 24.0 : -2.0;
+
+    // 4 điểm điều khiển Bezier bậc 3 tạo quỹ đạo lượn nhẹ
+    const swayX = (Math.random() - 0.5) * 4.5;
+    const swayZ = (Math.random() - 0.5) * 4.5;
+    const p = {
+      t: Math.random(),
+      speed: isBubble ? 0.035 + Math.random() * 0.035 : 0.008 + Math.random() * 0.012,
+      px: [x0, x0 + swayX, x0 - swayX, x0 + (Math.random() - 0.5) * 2.0],
+      py: [yStart, yStart + (yEnd - yStart) * 0.33, yStart + (yEnd - yStart) * 0.66, yEnd],
+      pz: [z0, z0 + swayZ, z0 - swayZ, z0 + (Math.random() - 0.5) * 2.0],
+    };
+    particles.push(p);
+
+    positions[i * 3] = evalCubicBezier(p.px[0], p.px[1], p.px[2], p.px[3], p.t);
+    positions[i * 3 + 1] = evalCubicBezier(p.py[0], p.py[1], p.py[2], p.py[3], p.t);
+    positions[i * 3 + 2] = evalCubicBezier(p.pz[0], p.pz[1], p.pz[2], p.pz[3], p.t);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  geo.setAttribute('position', posAttr);
+
+  const mat = new THREE.PointsMaterial({
+    size,
+    map: createParticleTexture(isBubble),
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+
+  return { points, posAttr, particles };
+}
+
+export class MarineSnow {
+  constructor(count = 1100) {
     this.group = new THREE.Group();
-    this.loader = new GLTFLoader();
-    this.pulsingMaterials = [];
-    this.rand = createPRNG(4242);
+    this.lastTime = 0;
 
-    this._buildRimRocks();
-    this._buildMidgroundRocks();
-    this._buildBioluminescentCorals();
+    const bubbleCount = Math.floor(count * 0.2);
+    const snowCount = count - bubbleCount;
+
+    this.snowGroup = createParticleGroup(snowCount, false, 0.24, 0.6);
+    this.bubbleGroup = createParticleGroup(bubbleCount, true, 0.42, 0.78);
+
+    this.group.add(this.snowGroup.points);
+    this.group.add(this.bubbleGroup.points);
   }
 
-  _buildRimRocks() {
-    // Đánh bóng khuếch tán Lambert (flatShading để thấy rõ các mặt đa giác Voronoi)
-    const rockMat = new THREE.MeshLambertMaterial({
-      color: 0x163854,
-      flatShading: true,
-    });
-    const baseGeos = [
-      createVoronoiRockGeometry(1.0, 2, 11),
-      createVoronoiRockGeometry(1.0, 2, 37),
-    ];
+  _updateGroup(groupData, dt) {
+    const { posAttr, particles } = groupData;
+    const arr = posAttr.array;
 
-    const count = 34;
-    for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2 + (this.rand() - 0.5) * 0.14;
-      const radius = 38 + this.rand() * 26;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      const y = getTerrainHeight(x, z);
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.t = (p.t + dt * p.speed) % 1.0;
 
-      const rock = new THREE.Mesh(baseGeos[i % baseGeos.length], rockMat);
-      const sx = 3.5 + this.rand() * 5.5;
-      const sy = 4.5 + this.rand() * 9.0;
-      const sz = 3.5 + this.rand() * 5.5;
-      rock.scale.set(sx, sy, sz);
-      rock.position.set(x, y + sy * 0.25, z);
-      rock.rotation.y = this.rand() * Math.PI * 2;
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      this.group.add(rock);
+      arr[i * 3] = evalCubicBezier(p.px[0], p.px[1], p.px[2], p.px[3], p.t);
+      arr[i * 3 + 1] = evalCubicBezier(p.py[0], p.py[1], p.py[2], p.py[3], p.t);
+      arr[i * 3 + 2] = evalCubicBezier(p.pz[0], p.pz[1], p.pz[2], p.pz[3], p.t);
     }
-  }
 
-  _buildMidgroundRocks() {
-    // Đánh bóng Lambert + flatShading + đổ bóng cho đá tầm trung
-    const mat = new THREE.MeshLambertMaterial({
-      color: 0x1e496b,
-      flatShading: true,
-    });
-    const geo = createVoronoiRockGeometry(1.0, 2, 73);
-    const count = 42;
-
-    for (let i = 0; i < count; i++) {
-      const angle = this.rand() * Math.PI * 2;
-      const radius = CONFIG.world.safeRadius + 2.5 + this.rand() * 28;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      const y = getTerrainHeight(x, z);
-
-      const s = 0.7 + this.rand() * 1.9;
-      const rock = new THREE.Mesh(geo, mat);
-      rock.position.set(x, y + s * 0.2, z);
-      rock.rotation.set(this.rand() * 0.3, this.rand() * Math.PI * 2, this.rand() * 0.3);
-      rock.scale.set(s * (0.8 + this.rand() * 0.6), s * 0.7, s);
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      this.group.add(rock);
-    }
-  }
-
-  _buildBioluminescentCorals() {
-    const palette = CONFIG.colors.bioPalette;
-    const bulbGeo = new THREE.DodecahedronGeometry(0.24, 1);
-
-    const stemMat = new THREE.MeshLambertMaterial({
-      color: 0x164e63,
-    });
-
-    const clusterCount = 18;
-    for (let c = 0; c < clusterCount; c++) {
-      const angle = (c / clusterCount) * Math.PI * 2 + (this.rand() - 0.5) * 0.22;
-      const radius = 8.5 + this.rand() * 22.0;
-      const cx = Math.cos(angle) * radius;
-      const cz = Math.sin(angle) * radius;
-      const cy = getTerrainHeight(cx, cz);
-
-      const hexColor = palette[c % palette.length];
-      // Đánh bóng Phong cho đầu san hô (giảm nhẹ emissive để thấy rõ điểm sáng specular)
-      const glowMat = new THREE.MeshPhongMaterial({
-        color: hexColor,
-        emissive: new THREE.Color(hexColor),
-        emissiveIntensity: 0.75,
-        specular: new THREE.Color(0xffffff),
-        shininess: 90,
-      });
-      this.pulsingMaterials.push({
-        mat: glowMat,
-        phase: this.rand() * Math.PI * 2,
-        speed: 1.1 + this.rand() * 0.9,
-      });
-
-      const cluster = new THREE.Group();
-      cluster.position.set(cx, cy - 0.1, cz);
-
-      const branchCount = 5 + Math.floor(this.rand() * 5);
-      for (let b = 0; b < branchCount; b++) {
-        const bAngle = (b / branchCount) * Math.PI * 2 + this.rand() * 0.5;
-        const height = 1.0 + this.rand() * 1.8;
-        const spread = 0.65 + this.rand() * 0.65;
-
-        // Uốn cong nhánh san hô bằng đường cong Bezier bậc 3 (dễ quan sát độ cong)
-        const dirX = Math.cos(bAngle);
-        const dirZ = Math.sin(bAngle);
-        const p0 = new THREE.Vector3(0, 0, 0);
-        const p1 = new THREE.Vector3(dirX * spread * 0.1, height * 0.45, dirZ * spread * 0.1);
-        const p2 = new THREE.Vector3(dirX * spread * 1.15, height * 0.75, dirZ * spread * 1.15);
-        const p3 = new THREE.Vector3(dirX * spread, height, dirZ * spread);
-
-        const curve = new CubicBezierCurve3(p0, p1, p2, p3);
-        const stemGeo = new THREE.TubeGeometry(curve, 10, 0.09, 7, false);
-        const stem = new THREE.Mesh(stemGeo, stemMat);
-        stem.castShadow = true;
-        stem.receiveShadow = true;
-        cluster.add(stem);
-
-        const bulb = new THREE.Mesh(bulbGeo, glowMat);
-        bulb.position.copy(p3);
-        const bs = 0.7 + this.rand() * 0.9;
-        bulb.scale.set(bs, bs * 0.75, bs);
-        bulb.castShadow = true;
-        cluster.add(bulb);
-      }
-
-      if (c % 3 === 0) {
-        const light = new THREE.PointLight(hexColor, 8.5, 16, 2);
-        light.position.set(0, 1.5, 0);
-        cluster.add(light);
-      }
-
-      this.group.add(cluster);
-    }
-  }
-
-  async loadGLB(url, x, z, scale = 1.0) {
-    const gltf = await this.loader.loadAsync(url);
-    const model = gltf.scene;
-    model.position.set(x, getTerrainHeight(x, z) - 0.15, z);
-    model.scale.setScalar(scale);
-    this.group.add(model);
-    return model;
+    posAttr.needsUpdate = true;
   }
 
   update(elapsedTime) {
-    for (const item of this.pulsingMaterials) {
-      item.mat.emissiveIntensity = 0.65 + 0.35 * Math.sin(elapsedTime * item.speed + item.phase);
-    }
+    const dt = Math.min(0.05, Math.max(0, elapsedTime - this.lastTime));
+    this.lastTime = elapsedTime;
+
+    this._updateGroup(this.snowGroup, dt);
+    this._updateGroup(this.bubbleGroup, dt);
   }
 }
