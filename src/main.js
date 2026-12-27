@@ -3,12 +3,13 @@ import { SkyDome } from './world/SkyDome.js';
 import { Seabed } from './world/Seabed.js';
 import { ReefBuilder } from './world/ReefBuilder.js';
 import { SeaweedField } from './world/SeaweedField.js';
+import { SunkenCastle } from './world/SunkenCastle.js';
 import { MarineSnow } from './effects/MarineSnow.js';
 import { LightRays } from './effects/LightRays.js';
 import { MarineLife } from './entities/MarineLife.js';
 
 const engine = new Engine();
-for (const M of [SkyDome, Seabed, ReefBuilder, SeaweedField, MarineSnow, LightRays, MarineLife]) {
+for (const M of [SkyDome, Seabed, ReefBuilder, SeaweedField, SunkenCastle, MarineSnow, LightRays, MarineLife]) {
   engine.addModule(new M());
 }
 engine.start();
