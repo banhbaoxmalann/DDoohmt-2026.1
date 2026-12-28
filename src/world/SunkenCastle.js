@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { CONFIG } from '../config.js';
 import { getTerrainHeight } from './terrainMath.js';
 
@@ -26,17 +27,62 @@ export class SunkenCastle {
     this._buildProceduralCastle();
   }
 
+  _loadCastleTextures() {
+    const texLoader = new THREE.TextureLoader();
+    const exrLoader = new EXRLoader();
+
+    const configureTex = (tex, isColor = false) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      return tex;
+    };
+
+    const diffUrl = new URL('../textures/ancient_city/broken_wall_diff_4k.jpg', import.meta.url).href;
+    const roughUrl = new URL('../textures/ancient_city/broken_wall_rough_4k.jpg', import.meta.url).href;
+    const normUrl = new URL('../textures/ancient_city/broken_wall_nor_gl_4k.exr', import.meta.url).href;
+
+    const map = configureTex(texLoader.load(diffUrl, undefined, undefined, () => {}), true);
+    const roughnessMap = configureTex(texLoader.load(roughUrl, undefined, undefined, () => {}), false);
+
+    return { map, roughnessMap, exrLoader, normUrl, configureTex };
+  }
+
   _buildProceduralCastle() {
+    const { map, roughnessMap, exrLoader, normUrl, configureTex } = this._loadCastleTextures();
+
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: 0x162b3d,
+      color: 0x4d748a,
+      map,
+      roughnessMap,
       roughness: 0.92,
       metalness: 0.08,
     });
     const darkStoneMat = new THREE.MeshStandardMaterial({
-      color: 0x0d1c29,
+      color: 0x2b4659,
+      map,
+      roughnessMap,
       roughness: 0.96,
       metalness: 0.05,
     });
+
+    // Nạp normal map EXR bất đồng bộ (nếu lỗi vẫn chạy bình thường với map & roughnessMap)
+    exrLoader.load(
+      normUrl,
+      (normalTex) => {
+        configureTex(normalTex, false);
+        stoneMat.normalMap = normalTex;
+        stoneMat.normalScale = new THREE.Vector2(0.7, 0.7);
+        stoneMat.needsUpdate = true;
+        darkStoneMat.normalMap = normalTex;
+        darkStoneMat.normalScale = new THREE.Vector2(0.7, 0.7);
+        darkStoneMat.needsUpdate = true;
+      },
+      undefined,
+      () => {}
+    );
     this.glowMat = new THREE.MeshStandardMaterial({
       color: 0x00f0ff,
       emissive: new THREE.Color(0x00e5ff),
