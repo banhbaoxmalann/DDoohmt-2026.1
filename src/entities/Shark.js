@@ -61,7 +61,7 @@ export class SharkGroup {
   constructor(swimLanes, count = 3) {
     this.swimLanes = swimLanes;
     this.group = new THREE.Group();
-    this.targets = [];
+    this.sharks = [];
 
     const bodyGeo = createSharkBodyGeo();
     const dorsalGeo = createSharkDorsalGeo();
@@ -154,39 +154,19 @@ export class SharkGroup {
       const laneIndex = (i * 2 + 1) % 6;
       const halfL = swimLanes.halfLength;
 
-      this.targets.push({
-        id: `shark_${i}`,
-        name: 'Deep-Sea Shark',
-        isBoss: false,
+      this.sharks.push({
         root,
         tailPivot1,
         tailPivot2,
-        flashMaterials: [backMat, bellyMat, finMat],
-        baseEmissives: [0.25, 0.2, 0.22],
-        glowColor: 0x38bdf8,
         laneIndex,
         s: -halfL + i * 28,
         speed: 4.5 + i * 0.45,
         radialOffset: 2.2, // Tuần tra phía ngoài nhẹ của làn
         baseY: 6.2 + (i % 2) * 2.2,
         phase: i * 2.1,
-        scale,
-        hitRadius: 2.3,
-        hitboxOffsetsZ: [1.1, 0.0, -1.4],
-        hitboxRadii: [1.0, 1.25, 1.1],
-        maxHp: 3,
-        hp: 3,
-        points: 100,
-        alive: true,
-        respawnTimer: 0,
-        hitFlash: 0,
         nextPos: new THREE.Vector3(),
       });
     }
-  }
-
-  getTargets() {
-    return this.targets;
   }
 
   _evalPos(sObj, s, t, outVec) {
@@ -197,19 +177,7 @@ export class SharkGroup {
 
   update(elapsedTime, delta) {
     const halfL = this.swimLanes.halfLength;
-    for (const sh of this.targets) {
-      if (!sh.alive) {
-        sh.respawnTimer -= delta;
-        if (sh.respawnTimer <= 0) {
-          sh.alive = true;
-          sh.hp = sh.maxHp;
-          sh.s = -halfL - 3.0;
-          sh.laneIndex = (sh.laneIndex + 1) % 6;
-          sh.root.visible = true;
-        }
-        continue;
-      }
-
+    for (const sh of this.sharks) {
       sh.s += sh.speed * delta;
       if (sh.s > halfL) {
         sh.s = -halfL;
@@ -224,13 +192,6 @@ export class SharkGroup {
       const w = elapsedTime * 5.2 + sh.phase;
       sh.tailPivot1.rotation.y = Math.sin(w) * 0.24;
       sh.tailPivot2.rotation.y = Math.sin(w - 0.8) * 0.36;
-
-      if (sh.hitFlash > 0) {
-        sh.hitFlash = Math.max(0, sh.hitFlash - delta * 4.5);
-        sh.flashMaterials.forEach((m, idx) => {
-          m.emissiveIntensity = sh.baseEmissives[idx] + sh.hitFlash * 3.2;
-        });
-      }
     }
   }
 }

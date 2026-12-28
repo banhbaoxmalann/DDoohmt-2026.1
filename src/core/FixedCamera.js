@@ -25,7 +25,6 @@ export class FixedCamera {
     this.lastX = 0;
     this.lastY = 0;
     this.keys = new Set();
-    this.raycaster = new THREE.Raycaster();
 
     this._bindEvents();
     this._applyRotation();
@@ -94,12 +93,6 @@ export class FixedCamera {
   onResize(width, height) {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-  }
-
-  // Sẵn sàng cho Giai đoạn 6: chuyển tọa độ màn hình chuẩn hóa [-1, 1] thành tia bắn cá
-  getAimRay(ndcX = 0, ndcY = 0) {
-    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
-    return this.raycaster.ray;
   }
 
   getAnglesDeg() {

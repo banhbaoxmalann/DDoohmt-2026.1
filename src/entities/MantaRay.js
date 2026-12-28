@@ -30,7 +30,7 @@ export class MantaRayGroup {
   constructor(swimLanes, count = 4) {
     this.swimLanes = swimLanes;
     this.group = new THREE.Group();
-    this.targets = [];
+    this.mantas = [];
 
     const bodyGeo = new THREE.SphereGeometry(0.45, 16, 12);
     bodyGeo.scale(1.15, 0.26, 1.85);
@@ -115,37 +115,19 @@ export class MantaRayGroup {
       const laneIndex = (i * 2) % 6;
       const halfL = swimLanes.halfLength;
 
-      this.targets.push({
-        id: `manta_${i}`,
-        name: 'Manta Ray',
-        isBoss: false,
+      this.mantas.push({
         root,
         wings,
         tailPivot,
-        flashMaterials: [topMat, accentMat],
-        baseEmissives: [0.28, 0.24],
-        glowColor: 0x38bdf8,
         laneIndex,
         s: -halfL + i * 22 + 8,
         speed: 3.4 + (i % 3) * 0.4,
         radialOffset: -0.6 + (i % 2) * 2.0,
         baseY: 7.4 + (i % 3) * 1.6,
         phase: i * 1.85,
-        scale,
-        hitRadius: 1.9 * scale,
-        maxHp: 2,
-        hp: 2,
-        points: 60,
-        alive: true,
-        respawnTimer: 0,
-        hitFlash: 0,
         nextPos: new THREE.Vector3(),
       });
     }
-  }
-
-  getTargets() {
-    return this.targets;
   }
 
   _evalPos(m, s, t, outVec) {
@@ -155,19 +137,7 @@ export class MantaRayGroup {
 
   update(elapsedTime, delta) {
     const halfL = this.swimLanes.halfLength;
-    for (const m of this.targets) {
-      if (!m.alive) {
-        m.respawnTimer -= delta;
-        if (m.respawnTimer <= 0) {
-          m.alive = true;
-          m.hp = m.maxHp;
-          m.s = -halfL - 3.0;
-          m.laneIndex = (m.laneIndex + 1) % 6;
-          m.root.visible = true;
-        }
-        continue;
-      }
-
+    for (const m of this.mantas) {
       m.s += m.speed * delta;
       if (m.s > halfL) {
         m.s = -halfL;
@@ -185,13 +155,6 @@ export class MantaRayGroup {
         wg.outerPivot.rotation.z = Math.sin(w - 0.85) * 0.42 * wg.side;
       }
       m.tailPivot.rotation.x = Math.sin(w - 1.2) * 0.14;
-
-      if (m.hitFlash > 0) {
-        m.hitFlash = Math.max(0, m.hitFlash - delta * 4.5);
-        m.flashMaterials.forEach((mat, idx) => {
-          mat.emissiveIntensity = m.baseEmissives[idx] + m.hitFlash * 3.0;
-        });
-      }
     }
   }
 }

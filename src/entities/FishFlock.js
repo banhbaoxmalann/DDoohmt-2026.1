@@ -67,7 +67,7 @@ export class FishFlock {
   constructor(swimLanes, count = 24) {
     this.swimLanes = swimLanes;
     this.group = new THREE.Group();
-    this.targets = [];
+    this.fishes = [];
 
     const bodyGeo = createSculptedFishBodyGeo();
     const tailGeo = createForkedTailGeo();
@@ -175,38 +175,20 @@ export class FishFlock {
       const memberInLane = Math.floor(i / 6);
       const halfL = swimLanes.halfLength;
 
-      this.targets.push({
-        id: `neon_fish_${i}`,
-        name: 'Glowing Fish',
-        isBoss: false,
+      this.fishes.push({
         root,
         tailPivot,
         leftFin,
         rightFin,
-        flashMaterials: [bodyMat, glowFinMat],
-        baseEmissives: [pal.bodyEI, pal.finEI],
-        glowColor: pal.glow,
         laneIndex,
         s: -halfL + ((memberInLane * 14 + laneIndex * 9) % (halfL * 2)),
         speed: 4.2 + (i % 4) * 0.65,
         radialOffset: ((memberInLane % 3) - 1) * 1.45,
         baseY: 2.8 + (laneIndex % 3) * 1.5 + (memberInLane % 2) * 0.9,
         phase: i * 1.15,
-        scale,
-        hitRadius: 0.85 * scale,
-        maxHp: 1,
-        hp: 1,
-        points: 15,
-        alive: true,
-        respawnTimer: 0,
-        hitFlash: 0,
         nextPos: new THREE.Vector3(),
       });
     }
-  }
-
-  getTargets() {
-    return this.targets;
   }
 
   _evalPos(f, s, t, outVec) {
@@ -217,19 +199,7 @@ export class FishFlock {
 
   update(elapsedTime, delta) {
     const halfL = this.swimLanes.halfLength;
-    for (const f of this.targets) {
-      if (!f.alive) {
-        f.respawnTimer -= delta;
-        if (f.respawnTimer <= 0) {
-          f.alive = true;
-          f.hp = f.maxHp;
-          f.s = -halfL - Math.random() * 4.0;
-          f.laneIndex = (f.laneIndex + 1) % 6;
-          f.root.visible = true;
-        }
-        continue;
-      }
-
+    for (const f of this.fishes) {
       f.s += f.speed * delta;
       if (f.s > halfL) {
         f.s = -halfL;
@@ -244,13 +214,6 @@ export class FishFlock {
       const finFlap = Math.sin(elapsedTime * 7.5 + f.phase) * 0.28;
       f.leftFin.rotation.y = 0.55 + finFlap;
       f.rightFin.rotation.y = -0.55 - finFlap;
-
-      if (f.hitFlash > 0) {
-        f.hitFlash = Math.max(0, f.hitFlash - delta * 5.0);
-        f.flashMaterials.forEach((m, idx) => {
-          m.emissiveIntensity = f.baseEmissives[idx] + f.hitFlash * 4.0;
-        });
-      }
     }
   }
 }

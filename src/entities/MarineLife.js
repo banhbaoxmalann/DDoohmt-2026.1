@@ -24,18 +24,6 @@ export class MarineLife {
     this.group.add(this.fishFlock.group);
     this.group.add(this.sharks.group);
     this.group.add(this.mantas.group);
-
-    this.allTargets = [
-      ...this.fishFlock.getTargets(),
-      ...this.jellyfish.getTargets(),
-      ...this.mantas.getTargets(),
-      ...this.sharks.getTargets(),
-      
-    ];
-  }
-
-  getTargets() {
-    return this.allTargets;
   }
 
   toggleLanesDebug() {

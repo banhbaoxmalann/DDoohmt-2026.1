@@ -43,7 +43,7 @@ export class MermaidBoss {
   constructor(swimLanes, count = 2) {
     this.swimLanes = swimLanes;
     this.group = new THREE.Group();
-    this.targets = [];
+    this.mermaids = [];
 
     const flukeGeo = createMermaidFlukeGeo();
     const hipFinGeo = createHipFinGeo();
@@ -256,10 +256,7 @@ export class MermaidBoss {
 
       const laneIndex = i === 0 ? 0 : 3;
 
-      this.targets.push({
-        id: `mermaid_${i}`,
-        name: 'Mermaid (BOSS)',
-        isBoss: true,
+      this.mermaids.push({
         root,
         upperBody,
         hairStrands,
@@ -268,32 +265,15 @@ export class MermaidBoss {
         tailSeg2,
         tailSeg3,
         flukePivot,
-        flashMaterials: [skinMat, hairMat, tailMat, finMat, goldMat],
-        baseEmissives: [0.42, 0.55, 0.65, 0.95, 0.72],
-        glowColor: i === 0 ? 0x2ef2d5 : 0x56ccf2,
         laneIndex,
         s: i === 0 ? -12.0 : -32.0,
         speed: 3.1 + i * 0.35,
         radialOffset: -1.8,
         baseY: 5.0 + i * 1.6,
         phase: i * 2.4,
-        scale,
-        hitRadius: 2.35,
-        hitboxOffsetsZ: [1.1, 0.0, -1.3],
-        hitboxRadii: [1.05, 1.2, 1.15],
-        maxHp: 5,
-        hp: 5,
-        points: 300,
-        alive: true,
-        respawnTimer: 0,
-        hitFlash: 0,
         nextPos: new THREE.Vector3(),
       });
     }
-  }
-
-  getTargets() {
-    return this.targets;
   }
 
   _evalPos(m, s, t, outVec) {
@@ -304,19 +284,7 @@ export class MermaidBoss {
 
   update(elapsedTime, delta) {
     const halfL = this.swimLanes.halfLength;
-    for (const m of this.targets) {
-      if (!m.alive) {
-        m.respawnTimer -= delta;
-        if (m.respawnTimer <= 0) {
-          m.alive = true;
-          m.hp = m.maxHp;
-          m.s = -halfL - 4.0;
-          m.laneIndex = (m.laneIndex + 2) % 6;
-          m.root.visible = true;
-        }
-        continue;
-      }
-
+    for (const m of this.mermaids) {
       m.s += m.speed * delta;
       if (m.s > halfL) {
         m.s = -halfL;
@@ -344,13 +312,6 @@ export class MermaidBoss {
         st.rotation.x = Math.sin(w - idx * 0.45) * 0.16;
         st.rotation.y = Math.cos(w * 0.7 + idx) * 0.10;
       });
-
-      if (m.hitFlash > 0) {
-        m.hitFlash = Math.max(0, m.hitFlash - delta * 4.5);
-        m.flashMaterials.forEach((mat, idx) => {
-          mat.emissiveIntensity = m.baseEmissives[idx] + m.hitFlash * 2.8;
-        });
-      }
     }
   }
 }

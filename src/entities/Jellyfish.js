@@ -7,7 +7,7 @@ export class JellyfishGroup {
   constructor(swimLanes, count = 9) {
     this.swimLanes = swimLanes;
     this.group = new THREE.Group();
-    this.targets = [];
+    this.jellies = [];
 
     const bellGeo = new THREE.SphereGeometry(0.68, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.6);
     const rimGeo = new THREE.TorusGeometry(0.64, 0.045, 8, 24);
@@ -70,53 +70,23 @@ export class JellyfishGroup {
       const laneIndex = i % 6;
       const halfL = swimLanes.halfLength;
 
-      this.targets.push({
-        id: `jelly_${i}`,
-        name: 'Glowing Jellyfish',
-        isBoss: false,
+      this.jellies.push({
         root,
         bell,
         tentacles,
-        flashMaterials: [bellMat, coreMat],
-        baseEmissives: [p.bellEI, p.coreEI],
-        glowColor: hex,
         laneIndex,
         s: -halfL + ((i * 19) % (halfL * 2)),
         speed: 1.45 + (i % 3) * 0.35,
         radialOffset: ((i % 3) - 1) * 2.2,
         baseY: 5.5 + (i % 4) * 1.4,
         phase: i * 1.35,
-        scale,
-        hitRadius: 1.05 * scale,
-        maxHp: 1,
-        hp: 1,
-        points: 30,
-        alive: true,
-        respawnTimer: 0,
-        hitFlash: 0,
       });
     }
   }
 
-  getTargets() {
-    return this.targets;
-  }
-
   update(elapsedTime, delta) {
     const halfL = this.swimLanes.halfLength;
-    for (const j of this.targets) {
-      if (!j.alive) {
-        j.respawnTimer -= delta;
-        if (j.respawnTimer <= 0) {
-          j.alive = true;
-          j.hp = j.maxHp;
-          j.s = -halfL - Math.random() * 5.0;
-          j.laneIndex = (j.laneIndex + 2) % 6;
-          j.root.visible = true;
-        }
-        continue;
-      }
-
+    for (const j of this.jellies) {
       j.s += j.speed * delta;
       if (j.s > halfL) j.s = -halfL;
 
@@ -129,13 +99,6 @@ export class JellyfishGroup {
       for (let t = 0; t < j.tentacles.length; t++) {
         j.tentacles[t].rotation.x = Math.sin(elapsedTime * 2.5 + j.phase + t) * 0.28;
         j.tentacles[t].rotation.z = Math.cos(elapsedTime * 2.0 + j.phase + t) * 0.28;
-      }
-
-      if (j.hitFlash > 0) {
-        j.hitFlash = Math.max(0, j.hitFlash - delta * 5.0);
-        j.flashMaterials.forEach((m, idx) => {
-          m.emissiveIntensity = j.baseEmissives[idx] + j.hitFlash * 4.5;
-        });
       }
     }
   }
