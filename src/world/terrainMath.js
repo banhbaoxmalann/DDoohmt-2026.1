@@ -1,7 +1,7 @@
 import { CONFIG } from '../config.js';
 
 /**
- * Bộ sinh số ngẫu nhiên tất định (Mulberry32) để mọi máy tạo cùng địa hình.
+ * Deterministic PRNG (Mulberry32) so terrain and ReefBuilder layout match across runs.
  */
 export function createPRNG(seed = 2026) {
   let s = seed >>> 0;
@@ -13,7 +13,7 @@ export function createPRNG(seed = 2026) {
   };
 }
 
-// Tập điểm hạt giống Voronoi (x, z, độ cao) phủ vùng đáy biển
+// Voronoi seed sites (x, z, height) distributed across the seabed
 const VORONOI_SITES = (() => {
   const rand = createPRNG(1337);
   const sites = [];
@@ -22,15 +22,24 @@ const VORONOI_SITES = (() => {
     sites.push({
       x: (rand() * 2 - 1) * span,
       z: (rand() * 2 - 1) * span,
-      h: (rand() * 2 - 1) * 1.6,
+      h: (rand() * 2 - 1) * 1.35,
     });
   }
   return sites;
 })();
 
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function smoothStep(edge0, edge1, value) {
+  const t = clamp01((value - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
 /**
- * Tính độ cao dựa trên lưới vùng Voronoi:
- * Tìm 2 điểm hạt giống gần nhất (d1, d2) và nội suy mượt qua ranh giới vùng.
+ * Voronoi cell height interpolation:
+ * Finds the 2 nearest Voronoi sites (d1, d2) and smoothly blends across cell borders.
  */
 function voronoiTerrainOffset(x, z) {
   let d1 = Infinity;
@@ -40,9 +49,7 @@ function voronoiTerrainOffset(x, z) {
 
   for (let i = 0; i < VORONOI_SITES.length; i++) {
     const site = VORONOI_SITES[i];
-    const dx = x - site.x;
-    const dz = z - site.z;
-    const d = Math.hypot(dx, dz);
+    const d = Math.hypot(x - site.x, z - site.z);
     if (d < d1) {
       d2 = d1;
       h2 = h1;
@@ -54,36 +61,42 @@ function voronoiTerrainOffset(x, z) {
     }
   }
 
-  // Pha trộn mượt giữa 2 vùng Voronoi lân cận để tránh bậc thang sắc cạnh
-  const edgeDist = Math.min(1.0, (d2 - d1) / 6.0);
-  const t = 0.5 + 0.5 * edgeDist;
-  return h2 * (1 - t) + h1 * t;
+  const edgeT = smoothStep(0, 8.0, d2 - d1);
+  const blend = 0.5 + 0.5 * edgeT;
+  return h2 * (1 - blend) + h1 * blend;
 }
 
 /**
- * Độ cao mặt đáy biển tại tọa độ (x, z).
- * Vùng tâm (r < innerRadius) gợn cát nhẹ theo Voronoi; vành ngoài nâng lên thành lòng chảo 360°.
+ * Gentle directional sand ripples using basic sine waves.
+ */
+function getSandRipples(x, z) {
+  const angle = 0.48;
+  const coord = x * Math.cos(angle) + z * Math.sin(angle);
+  return Math.sin(coord * 0.65) * 0.12 + Math.sin(coord * 1.3) * 0.035;
+}
+
+/**
+ * Seabed height at (x, z) using basic Voronoi regions, sine ripples, and a smooth basin rim.
  */
 export function getTerrainHeight(x, z) {
   const r = Math.hypot(x, z);
   const { innerRadius, outerRadius } = CONFIG.world;
 
-  // Giữ tâm gần camera bằng phẳng để không che tầm nhìn
-  const centerFade = Math.min(1.0, r / 8.0);
-  const dunes = voronoiTerrainOffset(x, z) * centerFade;
+  // Keep the starting camera area relatively flat
+  const centerFade = smoothStep(3, 11, r);
+  const dunes = (voronoiTerrainOffset(x, z) + getSandRipples(x, z)) * centerFade;
 
-  // Độ dốc lòng chảo hướng tâm ở vùng ngoài
-  const rimT = Math.max(0, (r - innerRadius) / (outerRadius - innerRadius));
-  const basinRim = 18.0 * rimT * rimT;
-
-  // Nhấp nhô vách đá ở rìa xa bằng gợn sóng lượng giác đơn giản
-  const ridgeWave = Math.max(0, rimT) * (Math.sin(x * 0.14) * Math.cos(z * 0.14)) * 3.2;
+  // Smooth outer basin rim
+  const rimT = clamp01((r - innerRadius) / (outerRadius - innerRadius));
+  const smoothRim = smoothStep(0, 1, rimT);
+  const basinRim = 9.0 * smoothRim * smoothRim;
+  const ridgeWave = smoothRim * Math.sin(x * 0.14) * Math.cos(z * 0.14) * 2.2;
 
   return dunes + basinRim + ridgeWave;
 }
 
 /**
- * Xấp xỉ vector pháp tuyến địa hình bằng sai phân hữu hạn trung tâm.
+ * Approximate terrain normal via central finite differences.
  */
 export function getTerrainNormal(x, z, eps = 0.25) {
   const hL = getTerrainHeight(x - eps, z);
@@ -92,8 +105,9 @@ export function getTerrainNormal(x, z, eps = 0.25) {
   const hU = getTerrainHeight(x, z + eps);
 
   const nx = hL - hR;
-  const ny = 2.0 * eps;
+  const ny = 2 * eps;
   const nz = hD - hU;
-  const len = Math.hypot(nx, ny, nz) || 1.0;
-  return [nx / len, ny / len, nz / len];
+  const length = Math.hypot(nx, ny, nz) || 1;
+
+  return [nx / length, ny / length, nz / length];
 }

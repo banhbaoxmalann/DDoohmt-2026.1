@@ -3,13 +3,13 @@ import { SkyDome } from './world/SkyDome.js';
 import { Seabed } from './world/Seabed.js';
 import { ReefBuilder } from './world/ReefBuilder.js';
 import { SeaweedField } from './world/SeaweedField.js';
-import { SunkenCastle } from './world/SunkenCastle.js';
+import { AncientCityBackground } from './world/AncientCityBackground.js';
 import { MarineSnow } from './effects/MarineSnow.js';
 import { LightRays } from './effects/LightRays.js';
 import { MarineLife } from './entities/MarineLife.js';
 
 const engine = new Engine();
-const castle = new SunkenCastle();
+const ancientCity = new AncientCityBackground();
 const marineLife = new MarineLife();
 
 // Lắp ráp các module môi trường, kiến trúc và sinh vật
@@ -17,7 +17,7 @@ engine.addModule(new SkyDome());
 engine.addModule(new Seabed());
 engine.addModule(new ReefBuilder());
 engine.addModule(new SeaweedField());
-engine.addModule(castle);
+engine.addModule(ancientCity);
 engine.addModule(new MarineSnow());
 engine.addModule(new LightRays());
 engine.addModule(marineLife);
@@ -90,5 +90,7 @@ document.getElementById('lockBtn').addEventListener('click', () => {
 
 // Khởi chạy vòng lặp đồ họa
 engine.start((fps, { yawDeg, pitchDeg }) => {
-  statsEl.textContent = `FPS: ${fps} | Yaw: ${yawDeg}° | Pitch: ${pitchDeg}°`;
+  if (statsEl) {
+    statsEl.textContent = `FPS: ${fps} | Yaw: ${yawDeg}° | Pitch: ${pitchDeg}°`;
+  }
 });
