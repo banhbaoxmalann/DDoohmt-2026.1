@@ -1,32 +1,67 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CONFIG } from '../config.js';
-import { getTerrainHeight, fbm2D } from './terrainMath.js';
+import { getTerrainHeight, createPRNG } from './terrainMath.js';
 
-// Bộ sinh số ngẫu nhiên tất định để mọi máy đều ra cùng một bố cục san hô
-function createPRNG(seed = 2026) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+/**
+ * Biến dạng hình cầu đa diện bằng khoảng cách tới các điểm tâm Voronoi trên mặt cầu.
+ */
+function createVoronoiRockGeometry(radius, detail, seedOffset) {
+  const rand = createPRNG(1000 + seedOffset);
+  const sites = [];
+  for (let i = 0; i < 14; i++) {
+    const theta = rand() * Math.PI * 2;
+    const phi = Math.acos(2 * rand() - 1);
+    sites.push(new THREE.Vector3(
+      Math.sin(phi) * Math.cos(theta),
+      Math.cos(phi),
+      Math.sin(phi) * Math.sin(theta)
+    ));
+  }
 
-function createDisplacedRockGeometry(radius, detail, seedOffset) {
   const geo = new THREE.IcosahedronGeometry(radius, detail);
   const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const n = fbm2D(x * 3.2 + seedOffset, z * 3.2 + y * 2.1 - seedOffset, 3);
-    const scale = 1.0 + n * 0.28;
-    pos.setXYZ(i, x * scale, y * scale * 0.78, z * scale);
+    v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
+    let minDist = Infinity;
+    for (let s = 0; s < sites.length; s++) {
+      const d = v.distanceTo(sites[s]);
+      if (d < minDist) minDist = d;
+    }
+    const scale = 0.85 + minDist * 0.42;
+    pos.setXYZ(i, pos.getX(i) * scale, pos.getY(i) * scale * 0.78, pos.getZ(i) * scale);
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+/**
+ * Đường cong Bezier bậc 3: B(t) = (1-t)^3 P0 + 3(1-t)^2 t P1 + 3(1-t) t^2 P2 + t^3 P3
+ */
+class CubicBezierCurve3 extends THREE.Curve {
+  constructor(p0, p1, p2, p3) {
+    super();
+    this.p0 = p0;
+    this.p1 = p1;
+    this.p2 = p2;
+    this.p3 = p3;
+  }
+
+  getPoint(t, optionalTarget = new THREE.Vector3()) {
+    const u = 1 - t;
+    const b0 = u * u * u;
+    const b1 = 3 * u * u * t;
+    const b2 = 3 * u * t * t;
+    const b3 = t * t * t;
+
+    return optionalTarget.set(
+      b0 * this.p0.x + b1 * this.p1.x + b2 * this.p2.x + b3 * this.p3.x,
+      b0 * this.p0.y + b1 * this.p1.y + b2 * this.p2.y + b3 * this.p3.y,
+      b0 * this.p0.z + b1 * this.p1.z + b2 * this.p2.z + b3 * this.p3.z
+    );
+  }
 }
 
 export class ReefBuilder {
@@ -42,17 +77,16 @@ export class ReefBuilder {
   }
 
   _buildRimRocks() {
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1f33,
-      roughness: 0.95,
-      metalness: 0.05,
+    // Đánh bóng khuếch tán Lambert (flatShading để thấy rõ các mặt đa giác Voronoi)
+    const rockMat = new THREE.MeshLambertMaterial({
+      color: 0x163854,
+      flatShading: true,
     });
     const baseGeos = [
-      createDisplacedRockGeometry(1.0, 2, 11),
-      createDisplacedRockGeometry(1.0, 2, 37),
+      createVoronoiRockGeometry(1.0, 2, 11),
+      createVoronoiRockGeometry(1.0, 2, 37),
     ];
 
-    // Vành đai cột đá/khối đá lớn 360° phá vỡ đường chân trời
     const count = 34;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + (this.rand() - 0.5) * 0.14;
@@ -68,20 +102,20 @@ export class ReefBuilder {
       rock.scale.set(sx, sy, sz);
       rock.position.set(x, y + sy * 0.25, z);
       rock.rotation.y = this.rand() * Math.PI * 2;
+      rock.castShadow = true;
+      rock.receiveShadow = true;
       this.group.add(rock);
     }
   }
 
   _buildMidgroundRocks() {
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x132f45,
-      roughness: 0.9,
-      metalness: 0.08,
+    // Đánh bóng Lambert + flatShading + đổ bóng cho đá tầm trung
+    const mat = new THREE.MeshLambertMaterial({
+      color: 0x1e496b,
+      flatShading: true,
     });
-    const geo = createDisplacedRockGeometry(1.0, 2, 73);
+    const geo = createVoronoiRockGeometry(1.0, 2, 73);
     const count = 42;
-    const mesh = new THREE.InstancedMesh(geo, mat, count);
-    const dummy = new THREE.Object3D();
 
     for (let i = 0; i < count; i++) {
       const angle = this.rand() * Math.PI * 2;
@@ -91,28 +125,24 @@ export class ReefBuilder {
       const y = getTerrainHeight(x, z);
 
       const s = 0.7 + this.rand() * 1.9;
-      dummy.position.set(x, y + s * 0.2, z);
-      dummy.rotation.set(this.rand() * 0.3, this.rand() * Math.PI * 2, this.rand() * 0.3);
-      dummy.scale.set(s * (0.8 + this.rand() * 0.6), s * 0.7, s);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
+      const rock = new THREE.Mesh(geo, mat);
+      rock.position.set(x, y + s * 0.2, z);
+      rock.rotation.set(this.rand() * 0.3, this.rand() * Math.PI * 2, this.rand() * 0.3);
+      rock.scale.set(s * (0.8 + this.rand() * 0.6), s * 0.7, s);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.group.add(rock);
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    this.group.add(mesh);
   }
 
   _buildBioluminescentCorals() {
     const palette = CONFIG.colors.bioPalette;
-    const stemGeo = new THREE.CylinderGeometry(0.05, 0.14, 1.0, 7);
-    stemGeo.translate(0, 0.5, 0);
     const bulbGeo = new THREE.DodecahedronGeometry(0.24, 1);
 
-    const stemMat = new THREE.MeshStandardMaterial({
-      color: 0x0e2a3d,
-      roughness: 0.85,
+    const stemMat = new THREE.MeshLambertMaterial({
+      color: 0x164e63,
     });
 
-    // 18 cụm san hô phát quang rải đều 360°, chỉ gắn PointLight cho 6 cụm chính
     const clusterCount = 18;
     for (let c = 0; c < clusterCount; c++) {
       const angle = (c / clusterCount) * Math.PI * 2 + (this.rand() - 0.5) * 0.22;
@@ -122,11 +152,13 @@ export class ReefBuilder {
       const cy = getTerrainHeight(cx, cz);
 
       const hexColor = palette[c % palette.length];
-      const glowMat = new THREE.MeshStandardMaterial({
+      // Đánh bóng Phong cho đầu san hô (giảm nhẹ emissive để thấy rõ điểm sáng specular)
+      const glowMat = new THREE.MeshPhongMaterial({
         color: hexColor,
         emissive: new THREE.Color(hexColor),
-        emissiveIntensity: 2.2, // > 1.0 để kích hoạt UnrealBloomPass
-        roughness: 0.35,
+        emissiveIntensity: 0.75,
+        specular: new THREE.Color(0xffffff),
+        shininess: 90,
       });
       this.pulsingMaterials.push({
         mat: glowMat,
@@ -140,27 +172,32 @@ export class ReefBuilder {
       const branchCount = 5 + Math.floor(this.rand() * 5);
       for (let b = 0; b < branchCount; b++) {
         const bAngle = (b / branchCount) * Math.PI * 2 + this.rand() * 0.5;
-        const height = 0.8 + this.rand() * 1.6;
-        const tilt = 0.18 + this.rand() * 0.38;
+        const height = 1.0 + this.rand() * 1.8;
+        const spread = 0.65 + this.rand() * 0.65;
 
-        const branch = new THREE.Group();
-        branch.rotation.y = bAngle;
-        branch.rotation.z = tilt;
+        // Uốn cong nhánh san hô bằng đường cong Bezier bậc 3 (dễ quan sát độ cong)
+        const dirX = Math.cos(bAngle);
+        const dirZ = Math.sin(bAngle);
+        const p0 = new THREE.Vector3(0, 0, 0);
+        const p1 = new THREE.Vector3(dirX * spread * 0.1, height * 0.45, dirZ * spread * 0.1);
+        const p2 = new THREE.Vector3(dirX * spread * 1.15, height * 0.75, dirZ * spread * 1.15);
+        const p3 = new THREE.Vector3(dirX * spread, height, dirZ * spread);
 
+        const curve = new CubicBezierCurve3(p0, p1, p2, p3);
+        const stemGeo = new THREE.TubeGeometry(curve, 10, 0.09, 7, false);
         const stem = new THREE.Mesh(stemGeo, stemMat);
-        stem.scale.set(1, height, 1);
-        branch.add(stem);
+        stem.castShadow = true;
+        stem.receiveShadow = true;
+        cluster.add(stem);
 
         const bulb = new THREE.Mesh(bulbGeo, glowMat);
-        bulb.position.y = height;
+        bulb.position.copy(p3);
         const bs = 0.7 + this.rand() * 0.9;
         bulb.scale.set(bs, bs * 0.75, bs);
-        branch.add(bulb);
-
-        cluster.add(branch);
+        bulb.castShadow = true;
+        cluster.add(bulb);
       }
 
-      // Chỉ gắn tối đa 6 PointLight ở 6 cụm gần/trung tâm để hắt ánh sáng thật lên cát
       if (c % 3 === 0) {
         const light = new THREE.PointLight(hexColor, 8.5, 16, 2);
         light.position.set(0, 1.5, 0);
@@ -171,10 +208,6 @@ export class ReefBuilder {
     }
   }
 
-  /**
-   * Hàm hỗ trợ Người 3 nạp mô hình .glb thật từ /public/assets/models/
-   * Ví dụ: await reef.loadGLB('/assets/models/coral_brain.glb', 12, -8, 1.2);
-   */
   async loadGLB(url, x, z, scale = 1.0) {
     const gltf = await this.loader.loadAsync(url);
     const model = gltf.scene;
@@ -186,7 +219,7 @@ export class ReefBuilder {
 
   update(elapsedTime) {
     for (const item of this.pulsingMaterials) {
-      item.mat.emissiveIntensity = 1.85 + 0.75 * Math.sin(elapsedTime * item.speed + item.phase);
+      item.mat.emissiveIntensity = 0.65 + 0.35 * Math.sin(elapsedTime * item.speed + item.phase);
     }
   }
 }

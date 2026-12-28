@@ -1,42 +1,68 @@
 import { CONFIG } from '../config.js';
 
-function hash2D(ix, iz) {
-  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
-  return n - Math.floor(n);
+/**
+ * Bộ sinh số ngẫu nhiên tất định (Mulberry32) để mọi máy tạo cùng địa hình.
+ */
+export function createPRNG(seed = 2026) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-function valueNoise2D(x, z) {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = x - ix;
-  const fz = z - iz;
-  // Nội suy Quintic mượt (đạo hàm liên tục bậc 2)
-  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
-  const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
-
-  const a = hash2D(ix, iz);
-  const b = hash2D(ix + 1, iz);
-  const c = hash2D(ix, iz + 1);
-  const d = hash2D(ix + 1, iz + 1);
-
-  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
-}
-
-export function fbm2D(x, z, octaves = 4) {
-  let value = 0;
-  let amplitude = 1.0;
-  let frequency = 0.045;
-  for (let i = 0; i < octaves; i++) {
-    value += (valueNoise2D(x * frequency, z * frequency) * 2.0 - 1.0) * amplitude;
-    frequency *= 2.05;
-    amplitude *= 0.48;
+// Tập điểm hạt giống Voronoi (x, z, độ cao) phủ vùng đáy biển
+const VORONOI_SITES = (() => {
+  const rand = createPRNG(1337);
+  const sites = [];
+  const span = CONFIG.world.outerRadius * 1.1;
+  for (let i = 0; i < 96; i++) {
+    sites.push({
+      x: (rand() * 2 - 1) * span,
+      z: (rand() * 2 - 1) * span,
+      h: (rand() * 2 - 1) * 1.6,
+    });
   }
-  return value;
+  return sites;
+})();
+
+/**
+ * Tính độ cao dựa trên lưới vùng Voronoi:
+ * Tìm 2 điểm hạt giống gần nhất (d1, d2) và nội suy mượt qua ranh giới vùng.
+ */
+function voronoiTerrainOffset(x, z) {
+  let d1 = Infinity;
+  let d2 = Infinity;
+  let h1 = 0;
+  let h2 = 0;
+
+  for (let i = 0; i < VORONOI_SITES.length; i++) {
+    const site = VORONOI_SITES[i];
+    const dx = x - site.x;
+    const dz = z - site.z;
+    const d = Math.hypot(dx, dz);
+    if (d < d1) {
+      d2 = d1;
+      h2 = h1;
+      d1 = d;
+      h1 = site.h;
+    } else if (d < d2) {
+      d2 = d;
+      h2 = site.h;
+    }
+  }
+
+  // Pha trộn mượt giữa 2 vùng Voronoi lân cận để tránh bậc thang sắc cạnh
+  const edgeDist = Math.min(1.0, (d2 - d1) / 6.0);
+  const t = 0.5 + 0.5 * edgeDist;
+  return h2 * (1 - t) + h1 * t;
 }
 
 /**
  * Độ cao mặt đáy biển tại tọa độ (x, z).
- * Vùng tâm (r < innerRadius) gợn cát nhẹ; vành ngoài nâng lên thành lòng chảo 360°.
+ * Vùng tâm (r < innerRadius) gợn cát nhẹ theo Voronoi; vành ngoài nâng lên thành lòng chảo 360°.
  */
 export function getTerrainHeight(x, z) {
   const r = Math.hypot(x, z);
@@ -44,14 +70,14 @@ export function getTerrainHeight(x, z) {
 
   // Giữ tâm gần camera bằng phẳng để không che tầm nhìn
   const centerFade = Math.min(1.0, r / 8.0);
-  const dunes = fbm2D(x, z, 4) * 1.45 * centerFade;
+  const dunes = voronoiTerrainOffset(x, z) * centerFade;
 
   // Độ dốc lòng chảo hướng tâm ở vùng ngoài
   const rimT = Math.max(0, (r - innerRadius) / (outerRadius - innerRadius));
   const basinRim = 18.0 * rimT * rimT;
 
-  // Gợn nhấp nhô vách đá lớn ở rìa xa để phá vỡ đường chân trời phẳng
-  const ridgeWave = Math.max(0, rimT) * fbm2D(x * 0.45 + 19.0, z * 0.45 - 7.0, 3) * 5.0;
+  // Nhấp nhô vách đá ở rìa xa bằng gợn sóng lượng giác đơn giản
+  const ridgeWave = Math.max(0, rimT) * (Math.sin(x * 0.14) * Math.cos(z * 0.14)) * 3.2;
 
   return dunes + basinRim + ridgeWave;
 }
