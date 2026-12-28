@@ -2,10 +2,16 @@ export const CONFIG = {
   world: {
     cameraPos: [0, 2.5, 0],
     safeRadius: 4.5,
+    visionRadius: 20.0,
     innerRadius: 32.0,
     outerRadius: 74.0,
     skyRadius: 95.0,
     farPlane: 120.0,
+  },
+  lanes: {
+    count: 6,
+    halfLength: 48.0,
+    baseTangentDist: 17.0,
   },
   colors: {
     abyssalBottom: 0x01060f,

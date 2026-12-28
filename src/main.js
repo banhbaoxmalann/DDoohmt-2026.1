@@ -45,6 +45,9 @@ toggleCamBtn.addEventListener('click', () => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyC') syncCamMode(engine.cameraMode === 'fixed' ? 'free' : 'fixed');
+  if (e.code === 'KeyL' && typeof marineLife.toggleLanesDebug === 'function') {
+    marineLife.toggleLanesDebug();
+  }
 });
 document.getElementById('overviewBtn').addEventListener('click', () => {
   syncCamMode('free');
@@ -65,12 +68,16 @@ const updateWildlifeControls = () => {
   document.getElementById('dirVal').textContent = `${dirRange.value}°`;
   document.getElementById('biasVal').textContent = biasRange.value;
 
-  marineLife.setDensity({
-    fish: Number(fishRange.value),
-    sharks: Number(sharkRange.value),
-    whales: Number(whaleRange.value),
-  });
-  marineLife.setFlowDirection(Number(dirRange.value), Number(biasRange.value));
+  if (typeof marineLife.setDensity === 'function') {
+    marineLife.setDensity({
+      fish: Number(fishRange.value),
+      sharks: Number(sharkRange.value),
+      whales: Number(whaleRange.value),
+    });
+  }
+  if (typeof marineLife.setFlowDirection === 'function') {
+    marineLife.setFlowDirection(Number(dirRange.value), Number(biasRange.value));
+  }
 };
 
 [fishRange, sharkRange, whaleRange, dirRange, biasRange].forEach((el) =>
